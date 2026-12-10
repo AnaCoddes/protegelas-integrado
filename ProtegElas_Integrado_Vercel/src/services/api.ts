@@ -83,8 +83,8 @@ export async function cadastrarPesquisadora(
 export type Resposta = {
   id: number;
   respostas: Record<string, unknown>;
-  latitude: number;
-  longitude: number;
+  latitude: number | null;
+  longitude: number | null;
   [campo: string]: unknown;
 };
 
@@ -100,8 +100,8 @@ export async function listarRespostas(): Promise<Resposta[]> {
 
 export async function enviarRespostas(
   respostas: Record<string, unknown>,
-  latitude: number,
-  longitude: number
+  latitude?: number,
+  longitude?: number
 ): Promise<Resposta> {
   return request<Resposta>('/respostas', {
     method: 'POST',

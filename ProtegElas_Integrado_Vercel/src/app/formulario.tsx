@@ -153,7 +153,7 @@ export default function Formulario() {
     };
   }
 
-  // Finaliza o questionário e envia as respostas.
+  // Finaliza o questionário e envia as respostas, a localização é opcional
   async function enviar() {
     if (envioEmAndamento.current) return;
 
@@ -161,105 +161,71 @@ export default function Formulario() {
     setEnviando(true);
 
     try {
-      // Informa a finalidade antes de solicitar
-      // a permissão de localização.
+      let localizacao: { latitude: number; longitude: number } | null = null;
+      let autorizado = false;
+
+      // Pergunta se ela quer compartilhar a localização.
       if (Platform.OS === "web") {
         if (typeof window !== "undefined") {
-          const autorizado = window.confirm(
-            "O ProtegElas solicita sua localização " +
-            "para registrar as coordenadas geográficas " +
-            "junto às respostas do questionário, " +
-            "conforme a finalidade de pesquisa do projeto.\n\n" +
-            "As coordenadas podem revelar sua localização. " +
-            "Deseja continuar e permitir a solicitação " +
-            "de acesso à localização?"
+          autorizado = window.confirm(
+            "O ProtegElas pode registrar sua localização " +
+            "junto às respostas, para fins de pesquisa.\n\n" +
+            "As coordenadas podem revelar onde você está. " +
+            "É opcional: você recebe o resultado mesmo sem permitir.\n\n" +
+            "Deseja continuar e compartilhar sua localização?"
           );
-
-          if (!autorizado) {
-            return;
-          }
         }
       } else {
-        const autorizado = await new Promise<boolean>(
-          (resolve) => {
-            Alert.alert(
-              "Uso da localização",
-              "O ProtegElas solicita sua localização " +
-                "para registrar as coordenadas geográficas " +
-                "junto às respostas do questionário. " +
-                "Esses dados podem revelar sua localização. " +
-                "Deseja continuar?",
-              [
-                {
-                  text: "Agora não",
-                  style: "cancel",
-                  onPress: () => resolve(false),
-                },
-                {
-                  text: "Continuar",
-                  onPress: () => resolve(true),
-                },
-              ],
+        autorizado = await new Promise<boolean>((resolve) => {
+          Alert.alert(
+            "Uso da localização",
+            "O ProtegElas pode registrar sua localização " +
+              "junto às respostas, para fins de pesquisa. " +
+              "Esses dados podem revelar onde você está. " +
+              "É opcional: você recebe o resultado mesmo sem permitir.",
+            [
               {
-                cancelable: true,
-                onDismiss: () => resolve(false),
-              }
-            );
-          }
-        );
+                text: "Agora não",
+                style: "cancel",
+                onPress: () => resolve(false),
+              },
+              {
+                text: "Permitir",
+                onPress: () => resolve(true),
+              },
+            ],
+            {
+              cancelable: true,
+              onDismiss: () => resolve(false),
+            }
+          );
+        });
+      }
 
-        if (!autorizado) {
-          return;
+      // Só tenta pegar a localização se ela aceitou.
+      // Se der erro ou ela negar no sistema, segue sem localização.
+      if (autorizado) {
+        try {
+          localizacao = await pegarLocalizacao();
+        } catch {
+          localizacao = null;
         }
       }
 
-      // Obtém latitude e longitude.
-      let localizacao;
-
-      try {
-        localizacao = await pegarLocalizacao();
-      } catch {
-        mostrarErro(
-          "Não foi possível obter sua localização. " +
-          "Verifique se o serviço de localização " +
-          "está ativado e tente novamente."
-        );
-        return;
-      }
-
-      if (!localizacao) {
-        mostrarErro(
-          "A localização não foi autorizada. " +
-          "O envio não foi realizado. " +
-          "Suas respostas permanecem nesta tela."
-        );
-        return;
-      }
-
-      // Envia respostas e coordenadas à API.
-      // O backend confirma a gravação antes
-      // de o aplicativo avançar.
+      // Envia as respostas (com ou sem coordenadas).
       await enviarRespostas(
         respostas,
-        localizacao.latitude,
-        localizacao.longitude
+        localizacao?.latitude,
+        localizacao?.longitude
       );
 
-      // Calcula a pontuação utilizando
-      // a lógica original do projeto.
-      const pontuacao = calcularPontuacao(
-        perguntas,
-        respostas
-      );
-
+      const pontuacao = calcularPontuacao(perguntas, respostas);
       const nivel = classificarNivel(pontuacao);
 
-      // Abre a tela de resultado.
       router.push({
         pathname: "/resultado",
         params: { nivel },
       });
-
     } catch (erro) {
       const mensagem =
         erro instanceof Error
@@ -269,12 +235,12 @@ export default function Formulario() {
       mostrarErro(
         `${mensagem}\n\nSuas respostas continuam nesta tela.`
       );
-
     } finally {
       envioEmAndamento.current = false;
       setEnviando(false);
     }
   }
+
 
   const perguntasPagina = perguntas.slice(
     pagina * PERGUNTAS_POR_PAGINA,

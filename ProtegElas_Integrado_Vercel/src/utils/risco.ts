@@ -26,14 +26,13 @@ export function calcularPontuacao(
     return total;
 }
 
-// Cortes: a partir de quantos pontos muda de nível. Serão testados valores PROVISÓRIOS, pois essa etapa precisa ser decidida pelas pesquisadoras
-// Necessário trocar os valores provisórios pelos valores REAIS/OFICIAIS das pesquisadoras futuramente
-const CORTE_GRAVE = 20;
-const CORTE_EXTREMO = 40;
+// Cortes: a função recebe a pontuação e devolve o nível de risco
+const TOTAL_POSSIVEL = PESOS.reduce((soma, p) => soma + p, 0); // 73
 
-// Recebe a pontuação e devolve o nível de risco
 export function classificarNivel(pontuacao: number): NivelRisco {
-    if (pontuacao >= CORTE_EXTREMO) return "extremo";
-    if (pontuacao >= CORTE_GRAVE) return "grave";
-    return "moderado";
+    const porcentagem = (pontuacao / TOTAL_POSSIVEL) * 100
+
+    if (porcentagem <= 25) return "moderado";
+    if (porcentagem <= 50) return "grave";
+    return "extremo";
 }
