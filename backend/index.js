@@ -11,20 +11,11 @@ const pool = new Pool({
 });
 
 const app = express();
-
-// Necessário atrás de proxy (Vercel), senão o limite por IP enxerga todo mundo como o mesmo IP
 app.set('trust proxy', 1);
 
 // Permite que o app (principalmente a versão web) chame a API.
-// Em produção, o ideal é restringir à URL do app: cors({ origin: 'https://seu-app.com' })
 app.use(cors());
 app.use(express.json());
-
-const limiteRespostas = rateLimit({
-    windowMs: 15 * 60 * 1000, // 15min
-    max: 10, // no máximo 10 respostas por IP a cada 15min
-    message: { erro: 'Muitas respostas. Tente novamente mais tarde.' }
-});
 
 // Limite para login e cadastro: dificulta tentar senhas e adivinhar o código de acesso
 const limiteLogin = rateLimit({
@@ -66,8 +57,8 @@ app.get('/', (req, res) => {
 
 // SALVA uma resposta nova (uma vítima, um preenchimento):
 
-// respostas precisa existir (não pode ser vazio), e latitude e longitude precisam ser número (nem texto e nem vazio)
-app.post('/respostas', limiteRespostas, async (req, res) => {
+// respostas precisa existir (não pode ser vazio) e a localização é opcional
+app.post('/respostas', async (req, res) => {
     try {
         const { respostas, latitude, longitude } = req.body;
 
@@ -75,12 +66,15 @@ app.post('/respostas', limiteRespostas, async (req, res) => {
             return res.status(400).json({ erro: 'Respostas inválidas ou não enviadas' });
         }
 
-        if (typeof latitude !== 'number' || typeof longitude !== 'number') {
+        const semLocalizacao = latitude == null && longitude == null;
+
+        if (!semLocalizacao && (typeof latitude !== 'number' || typeof longitude !== 'number')) {
             return res.status(400).json({ erro: 'Latitude e longitude precisam ser números válidos' });
         }
+
         const resultado = await pool.query(
             'INSERT INTO respostas (respostas, latitude, longitude) VALUES ($1, $2, $3) RETURNING *',
-            [respostas, latitude, longitude]
+            [respostas, latitude ?? null, longitude ?? null]
         );
 
         res.json(resultado.rows[0]);
