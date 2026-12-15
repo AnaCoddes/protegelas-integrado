@@ -238,6 +238,65 @@ app.delete('/pesquisadoras/:id/recusar', verificarToken, exigirAdmin, async (req
     }
 });
 
+// Lista as pesquisadoras aprovadas (só administradora)
+app.get('/pesquisadoras', verificarToken, exigirAdmin, async (req, res) => {
+    try {
+        const resultado = await pool.query(
+            'SELECT id, email, admin FROM pesquisadoras WHERE aprovada = true ORDER BY id'
+        );
+        res.json(resultado.rows);
+    } catch (erro) {
+        console.error(erro);
+        res.status(500).json({ erro: 'Erro interno no servidor' });
+    }
+});
+
+// Torna uma pesquisadora aprovada administradora
+app.post('/pesquisadoras/:id/tornar-admin', verificarToken, exigirAdmin, async (req, res) => {
+    try {
+        const id = Number(req.params.id);
+        if (!Number.isInteger(id)) {
+            return res.status(400).json({ erro: 'Id inválido' });
+        }
+
+        const resultado = await pool.query(
+            'UPDATE pesquisadoras SET admin = true WHERE id = $1 AND aprovada = true RETURNING id, email, admin',
+            [id]
+        );
+
+        if (resultado.rows.length === 0) {
+            return res.status(404).json({ erro: 'Pesquisadora aprovada não encontrada' });
+        }
+        res.json(resultado.rows[0]);
+    } catch (erro) {
+        console.error(erro);
+        res.status(500).json({ erro: 'Erro interno no servidor' });
+    }
+});
+
+// Tira o cargo de administradora (nunca da última)
+app.post('/pesquisadoras/:id/remover-admin', verificarToken, exigirAdmin, async (req, res) => {
+    try {
+        const id = Number(req.params.id);
+        if (!Number.isInteger(id)) {
+            return res.status(400).json({ erro: 'Id inválido' });
+        }
+
+        const resultado = await pool.query(
+            `UPDATE pesquisadoras SET admin = false WHERE id = $1 AND admin = true AND (SELECT COUNT(*) FROM pesquisadoras WHERE admin = true) > 1 RETURNING id, email, admin`,
+            [id]
+        );
+
+        if (resultado.rows.length === 0) {
+            return res.status(400).json({ erro: 'Não foi possível: a pessoa não é administradora ou é a única administradora.' });
+        }
+        res.json(resultado.rows[0]);
+    } catch (erro) {
+        console.error(erro);
+        res.status(500).json({ erro: 'Erro interno no servidor' });
+    }
+});
+
 if (require.main === module) {
     const PORTA = process.env.PORT || 3000;
     app.listen(PORTA, () => {
