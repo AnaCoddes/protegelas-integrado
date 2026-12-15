@@ -38,17 +38,32 @@ async function verificarToken(req, res, next) {
     try {
         const dadosToken = jwt.verify(token, process.env.JWT_SECRET, { algorithms: ['HS256'] });
         const resultado = await pool.query(
-            'SELECT id FROM pesquisadoras WHERE id = $1',
+            'SELECT id, aprovada, admin FROM pesquisadoras WHERE id = $1',
             [dadosToken.id]
         );
 
         if (resultado.rows.length === 0) {
             return res.status(401).json({ erro: 'Pesquisadora/administradora não encontrada' });
         }
+
+        if (!resultado.rows[0].aprovada) {
+            return res.status(403).json({ erro: 'Cadastro ainda não aprovado' });
+        }
+
+        req.pesquisadora = resultado.rows[0];
         next();
+
     } catch (erro) {
         return res.status(401).json({ erro: 'Token inválido' });
     }
+}
+
+// Só deixa passar quem é admin
+function exigirAdmin(req, res, next) {
+    if (!req.pesquisadora.admin) {
+        return res.status(403).json({ erro: 'Apenas administradoras têm permissão para isso' });
+    }
+    next();
 }
 
 app.get('/', (req, res) => {
@@ -96,14 +111,10 @@ app.get('/respostas', verificarToken, async (req, res) => {
 });
 
 // Acesso das pesquisadoras
-// cadastro: exige o código de acesso
+// cadastro: sem código de acesso: a conta fica pendente até uma adm aprovar
 app.post('/pesquisadoras/cadastro', limiteLogin, async (req, res) => {
     try {
-        const { email, senha, codigo } = req.body;
-
-        if (codigo !== 'psicoadm2026') {
-            return res.status(403).json({ erro: 'Código de acesso inválido' });
-        }
+        const { email, senha } = req.body;
 
         if (typeof email !== 'string' || !email.trim() || typeof senha !== 'string' || senha.length < 8) {
             return res.status(400).json({ erro: 'Informe um e-mail e uma senha com pelo menos 8 caracteres' });
@@ -116,7 +127,10 @@ app.post('/pesquisadoras/cadastro', limiteLogin, async (req, res) => {
             [email.trim(), senhaCriptografada]
         );
 
-        res.json(resultado.rows[0]);
+        res.status(201).json({
+            ...resultado.rows[0],
+            mensagem: 'Cadastro enviado. Aguarde a aprovação de uma administradora.'
+        });        
     } catch (erro) {
         // 23505 = violação de unicidade (e-mail já cadastrado)
         if (erro.code === '23505') {
@@ -152,10 +166,72 @@ app.post('/pesquisadoras/login', limiteLogin, async (req, res) => {
             return res.status(401).json({ erro: 'E-mail ou senha inválidos' });
         }
 
+        if (!pesquisadora.aprovada) {
+            return res.status(403).json({ erro: 'Seu cadastro ainda não foi aprovado por uma administradora' });
+        }
+
         // JWT_SECRET: autenticador de tokens
         const token = jwt.sign({ id: pesquisadora.id }, process.env.JWT_SECRET, { expiresIn: '1h' });
-        res.json({ token });
+        res.json({ token, admin: pesquisadora.admin });
 
+    } catch (erro) {
+        console.error(erro);
+        res.status(500).json({ erro: 'Erro interno no servidor' });
+    }
+});
+
+app.get('/pesquisadoras/pendentes', verificarToken, exigirAdmin, async (req, res) => {
+    try {
+        const resultado = await pool.query(
+            'SELECT id, email FROM pesquisadoras WHERE aprovada = false ORDER BY id'
+        );
+        res.json(resultado.rows);
+    } catch (erro) {
+        console.error(erro);
+        res.status(500).json({ erro: 'Erro interno no servidor' });
+    }
+});
+
+// Aprova um cadastro pendente
+app.post('/pesquisadoras/:id/aprovar', verificarToken, exigirAdmin, async (req, res) => {
+    try {
+        const id = Number(req.params.id);
+        if (!Number.isInteger(id)) {
+            return res.status(400).json({ erro: 'Id inválido' });
+        }
+
+        const resultado = await pool.query(
+            'UPDATE pesquisadoras SET aprovada = true WHERE id = $1 RETURNING id, email',
+            [id]
+        );
+
+        if (resultado.rows.length === 0) {
+            return res.status(404).json({ erro: 'Cadastro não encontrado' });
+        }
+        res.json(resultado.rows[0]);
+    } catch (erro) {
+        console.error(erro);
+        res.status(500).json({ erro: 'Erro interno no servidor' });
+    }
+});
+
+// Recusa um cadastro pendente (apaga a conta; só apaga as ainda não aprovadas)
+app.delete('/pesquisadoras/:id/recusar', verificarToken, exigirAdmin, async (req, res) => {
+    try {
+        const id = Number(req.params.id);
+        if (!Number.isInteger(id)) {
+            return res.status(400).json({ erro: 'Id inválido' });
+        }
+
+        const resultado = await pool.query(
+            'DELETE FROM pesquisadoras WHERE id = $1 AND aprovada = false RETURNING id',
+            [id]
+        );
+
+        if (resultado.rows.length === 0) {
+            return res.status(404).json({ erro: 'Cadastro pendente não encontrado' });
+        }
+        res.json({ ok: true });
     } catch (erro) {
         console.error(erro);
         res.status(500).json({ erro: 'Erro interno no servidor' });
