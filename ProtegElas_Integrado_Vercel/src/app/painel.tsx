@@ -8,6 +8,7 @@ import { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
+  Linking,
   Platform,
   Pressable,
   ScrollView,
@@ -15,16 +16,19 @@ import {
   StyleSheet,
   Text,
   View,
-  useWindowDimensions,
+  useWindowDimensions,  
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import {
+  lerAdmin,
   lerToken,
+  listarPendentes,
   listarRespostas,
   removerToken,
   Resposta,
 } from '../services/api';
+import { setParams } from 'expo-router/build/global-state/router';
 
 const COLORS = {
   lavender: '#D9C6EE',
@@ -47,6 +51,14 @@ function formatarData(valor: unknown) {
 }
 
 function formatarValor(valor: unknown) {
+  if (valor === true) {
+    return 'Sim';
+  }
+
+  if (valor === false){
+    return 'Não';
+  }
+
   if (valor === null || valor === undefined || valor === '') {
     return 'Não informado';
   }
@@ -66,6 +78,9 @@ export default function PainelScreen() {
   const [carregando, setCarregando] = useState(true);
   const [erro, setErro] = useState('');
   const [registros, setRegistros] = useState<Resposta[]>([]);
+  const [abertos, setAbertos] = useState<Record<number, boolean>>({});
+  const [ehAdmin, setEhAdmin] = useState(false);
+  const [qtdPendentes, setQtdPendentes] = useState(0);
 
   const [fontsLoaded] = useFonts({ SpaceGrotesk_700Bold });
 
@@ -85,6 +100,22 @@ export default function PainelScreen() {
           setAutorizada(true);
         }
 
+        const admin = await lerAdmin();
+        if (ativo) {
+          setEhAdmin(admin);
+        }
+
+        if (admin) {
+          try {
+            const pendentes = await listarPendentes();
+            if (ativo) {
+              setQtdPendentes(pendentes.length);
+            }
+          } catch {
+            // Se falhar, o botão fica sem número e o resto do painel segue normal
+          }
+        }
+
         const respostasSalvas = await listarRespostas();
 
         if (ativo) {
@@ -92,12 +123,15 @@ export default function PainelScreen() {
           setErro('');
         }
       } catch (error) {
+        const msg = error instanceof Error ? error.message : 'Não foi possível carregar as respostas.';
+
+        if (msg.startsWith('Sessão expirada')) {
+          router.replace('./tela-login');
+          return;
+        }
+
         if (ativo) {
-          setErro(
-            error instanceof Error
-              ? error.message
-              : 'Não foi possível carregar as respostas.'
-          );
+          setErro(msg);
         }
       } finally {
         if (ativo) {
@@ -116,6 +150,10 @@ export default function PainelScreen() {
   const sair = async () => {
     await removerToken();
     router.replace('/');
+  };
+
+  const alternarRegistro = (id: number) => {
+    setAbertos((anterior) => ({...anterior, [id]: !anterior[id]}));
   };
 
   if (!fontsLoaded || !autorizada) {
@@ -145,17 +183,39 @@ export default function PainelScreen() {
             </Text>
           </View>
 
-          <Pressable
-            onPress={sair}
-            accessibilityRole="button"
-            accessibilityLabel="Sair da conta"
-            style={({ pressed }) => [
-              styles.exitButton,
-              pressed && styles.pressed,
-            ]}
-          >
-            <Text style={styles.exitButtonText}>SAIR</Text>
-          </Pressable>
+          <View style={styles.acoes}>
+            <Pressable
+              onPress={sair}
+              accessibilityRole="button"
+              accessibilityLabel="Sair da conta"
+              style={({ pressed }) => [
+                styles.exitButton,
+                pressed && styles.pressed,
+              ]}
+            >
+              <Text style={styles.exitButtonText}>SAIR</Text>
+            </Pressable>
+
+            {ehAdmin && (
+              <Pressable
+                onPress={() => router.push('/pendentes')}
+                accessibilityRole="button"
+                accessibilityLabel="Pedidos de cadastro"
+                style={({ pressed }) => [
+                  styles.pedidosButton,
+                  pressed && styles.pressed,
+                ]}
+              >
+                <Text style={styles.pedidosButtonText}>PEDIDOS</Text>
+
+                {qtdPendentes > 0 && (
+                  <View style={styles.badge}>
+                    <Text style={styles.badgeText}>{qtdPendentes}</Text>
+                  </View>
+                )}
+              </Pressable>
+            )}
+          </View>
         </View>
 
         <ScrollView
@@ -200,50 +260,88 @@ export default function PainelScreen() {
                   : 'registros encontrados'}
               </Text>
 
-              {registros.map((registro) => (
-                <View key={registro.id} style={styles.card}>
-                  <View style={styles.cardHeader}>
-                    <Text style={styles.cardTitle}>
-                      Registro #{registro.id}
-                    </Text>
+{registros.map((registro) => {
+  const aberto = Boolean(abertos[registro.id]);
+  const marcadas = Object.values(registro.respostas ?? {}).filter(
+    (valor) => valor === true
+  ).length;
+  const temLocalizacao =
+    registro.latitude != null && registro.longitude != null;
 
-                    <Text style={styles.cardDate}>
-                      {formatarData(registro.criado_em)}
-                    </Text>
-                  </View>
+  return (
+    <View key={registro.id} style={styles.card}>
+      <Pressable
+        onPress={() => alternarRegistro(registro.id)}
+        accessibilityRole="button"
+        accessibilityState={{ expanded: aberto }}
+        style={styles.cardHeader}
+      >
+        <View style={{ flex: 1 }}>
+          <Text style={styles.cardTitle}>Registro #{registro.id}</Text>
+          <Text style={styles.cardDate}>
+            {formatarData(registro.criado_em)}
+          </Text>
+          <Text style={styles.cardResumo}>
+            {marcadas}{' '}
+            {marcadas === 1 ? 'situação marcada' : 'situações marcadas'} ·{' '}
+            {temLocalizacao ? 'com localização' : 'sem localização'}
+          </Text>
+        </View>
+        <Text style={styles.seta}>{aberto ? '▲' : '▼'}</Text>
+      </Pressable>
 
-                  <View style={styles.locationBox}>
-                    <Text style={styles.sectionTitle}>Localização</Text>
+      {aberto && (
+        <View style={styles.detalhes}>
+          <View style={styles.locationBox}>
+            <Text style={styles.sectionTitle}>Localização</Text>
 
-                    <Text style={styles.locationText}>
-                      Latitude: {registro.latitude}
-                    </Text>
+            {temLocalizacao ? (
+              <>
+                <Text style={styles.locationText}>
+                  Latitude: {registro.latitude}
+                </Text>
+                <Text style={styles.locationText}>
+                  Longitude: {registro.longitude}
+                </Text>
+                <Pressable
+                  accessibilityRole="link"
+                  onPress={() =>
 
-                    <Text style={styles.locationText}>
-                      Longitude: {registro.longitude}
-                    </Text>
-                  </View>
-
-                  <Text style={styles.sectionTitle}>Respostas</Text>
-
-                  {Object.entries(registro.respostas ??{}).map(
-                    ([pergunta, resposta]) => (
-                      <View
-                        key={`${registro.id}-${pergunta}`}
-                        style={styles.answerRow}
-                      >
-                        <Text style={styles.questionText}>
-                          {pergunta}
-                        </Text>
-
-                        <Text style={styles.answerText}>
-                          {formatarValor(resposta)}
-                        </Text>
-                      </View>
+                    // O botão monta um link do Google Maps com as coordenadas e o dispositivo da adm abre a localização do registro direto no Google Maps
+                    // IMPORTANTE: 
+                    Linking.openURL(
+                      `https://www.google.com/maps?q=${registro.latitude},${registro.longitude}`
                     )
-                  )}
-                </View>
-              ))}
+                  }
+                >
+                  <Text style={styles.mapaLink}>Ver no mapa</Text>
+                </Pressable>
+              </>
+            ) : (
+              <Text style={styles.locationText}>Não informada</Text>
+            )}
+          </View>
+
+          <Text style={styles.sectionTitle}>Respostas</Text>
+
+          {Object.entries(registro.respostas ?? {}).map(
+            ([pergunta, resposta]) => (
+              <View
+                key={`${registro.id}-${pergunta}`}
+                style={styles.answerRow}
+              >
+                <Text style={styles.questionText}>{pergunta}</Text>
+                <Text style={styles.answerText}>
+                  {formatarValor(resposta)}
+                </Text>
+              </View>
+            )
+          )}
+        </View>
+      )}
+    </View>
+  );
+})}
             </>
           )}
         </ScrollView>
@@ -304,6 +402,44 @@ const styles = StyleSheet.create({
   },
 
   exitButtonText: {
+    color: COLORS.white,
+    fontFamily: 'SpaceGrotesk_700Bold',
+    fontSize: 12,
+  },
+
+  acoes: {
+    alignItems: 'center',
+    gap: 12,
+  },
+
+  pedidosButton: {
+    borderWidth: 2,
+    borderColor: COLORS.button,
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+  },
+
+  pedidosButtonText: {
+    color: COLORS.white,
+    fontFamily: 'SpaceGrotesk_700Bold',
+    fontSize: 11,
+  },
+
+  badge: {
+    position: 'absolute',
+    top: -10,
+    right: -10,
+    minWidth: 22,
+    height: 22,
+    borderRadius: 11,
+    paddingHorizontal: 5,
+    backgroundColor: '#E8612A',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+
+  badgeText: {
     color: COLORS.white,
     fontFamily: 'SpaceGrotesk_700Bold',
     fontSize: 12,
@@ -376,7 +512,32 @@ const styles = StyleSheet.create({
   },
 
   cardHeader: {
-    marginBottom: 14,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+
+  cardResumo: {
+    color: COLORS.text,
+    fontSize: 13,
+    marginTop: 6,
+  },
+
+  seta: {
+    color: COLORS.purple,
+    fontSize: 16,
+  },
+
+  detalhes: {
+    marginTop: 14,
+  },
+
+  mapaLink: {
+    color: COLORS.purple,
+    fontFamily: 'SpaceGrotesk_700Bold',
+    fontSize: 13,
+    marginTop: 8,
+    textDecorationLine: 'underline',  
   },
 
   cardTitle: {

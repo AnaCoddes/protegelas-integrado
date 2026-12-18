@@ -4,11 +4,10 @@ import {
 } from '@expo-google-fonts/space-grotesk';
 
 import { useRouter } from 'expo-router';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
-  ImageBackground,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -19,6 +18,7 @@ import {
   TextInput,
   View,
   useWindowDimensions,
+  Keyboard
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Svg, { Path } from 'react-native-svg';
@@ -51,16 +51,34 @@ export default function LoginScreen() {
   const [errors, setErrors] = useState<FormErrors>({});
   const [formError, setFormError] = useState('');
   const [loading, setLoading] = useState(false);
+  const [tecladoAltura, setTecladoAltura] = useState(0);
 
   const passwordRef = useRef<TextInput>(null);
 
   const [fontsLoaded] = useFonts({ SpaceGrotesk_700Bold });
 
+  // Rolagem do teclado
+  useEffect(() => {
+    const abrir = Keyboard.addListener(
+      Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow',
+      (e) => setTecladoAltura(e.endCoordinates.height)
+    );
+    const fechar = Keyboard.addListener(
+      Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide',
+      () => setTecladoAltura(0)
+    );
+
+    return () => {
+      abrir.remove();
+      fechar.remove();
+    };
+  }, []);
+
   if (!fontsLoaded) return null;
 
   const screenWidth = Platform.OS === 'web' ? Math.min(width, 390) : width;
   const waveHeight = 70;
-  const patternHeight = height * 0.28;
+  const patternHeight = height * 0.3
 
   const validate = (): boolean => {
     const newErrors: FormErrors = {};
@@ -106,26 +124,24 @@ export default function LoginScreen() {
       <View style={styles.container}>
         <StatusBar barStyle="light-content" />
 
-        {/* Padrão de flores do topo */}
-        <ImageBackground
-          source={require('./assets/images/flower.png')}
-          resizeMode="cover"
+        {/* Topo com o logo */}
+        <SafeAreaView
+          edges={['top']}
           style={{
             width: screenWidth,
-            height: patternHeight + waveHeight,
+            height: patternHeight,
+            paddingBottom: waveHeight,
             backgroundColor: COLORS.lavender,
+            alignItems: 'center',
+            justifyContent: 'center',
           }}
         >
-          <SafeAreaView edges={['top']} style={styles.logoWrapper}>
-            <View style={styles.logoBlob}>
-              <Image
-                source={require('./assets/images/simbolo.png')}
-                resizeMode="contain"
-                style={styles.logo}
-              />
-            </View>
-          </SafeAreaView>
-        </ImageBackground>
+          <Image
+            source={require('../../assets/images/logo-completa.png')}
+            resizeMode="contain"
+            style={{ width: screenWidth * 0.85, height: '100%' }}
+          />
+        </SafeAreaView>
 
         {/* Painel roxo com borda ondulada */}
         <View style={[styles.panel, { top: patternHeight }]}>
@@ -147,7 +163,11 @@ export default function LoginScreen() {
             behavior={Platform.OS === 'ios' ? 'padding' : undefined}
           >
             <ScrollView
-              contentContainerStyle={styles.content}
+              contentContainerStyle={[
+                styles.content,
+                { paddingBottom: 32 + (Platform.OS === 'android' ? tecladoAltura : 0) },
+              ]}
+              
               keyboardShouldPersistTaps="handled"
               showsVerticalScrollIndicator={false}
             >
@@ -309,23 +329,6 @@ const styles = StyleSheet.create({
     maxWidth: 390,
     flex: 1,
     backgroundColor: COLORS.lavender,
-  },
-
-  logoWrapper: {
-    alignItems: 'center',
-  },
-
-  logoBlob: {
-    marginTop: 8,
-    paddingHorizontal: 24,
-    paddingVertical: 14,
-    borderRadius: 40,
-    backgroundColor: COLORS.lavender,
-  },
-
-  logo: {
-    width: 180,
-    height: 46,
   },
 
   panel: {

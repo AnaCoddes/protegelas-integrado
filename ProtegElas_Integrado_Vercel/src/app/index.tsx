@@ -176,7 +176,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 24,
     paddingTop: 8,
     paddingBottom: 32,
-    justifyContent: 'space-between',
   },
 
   title: {
@@ -194,36 +193,38 @@ const styles = StyleSheet.create({
   },
 
   actions: {
-    gap: 12,
-    marginTop: 16,
+    gap: 16,
+    marginTop: 36,
   },
 
   button: {
-  alignSelf: 'center',
-  width: '70%',          // era '85%'
-  paddingVertical: 10,   // era 14
-  borderRadius: 12,
-  backgroundColor: COLORS.button,
-  alignItems: 'center',
-},
+    alignSelf: 'center',
+    width: '85%',
+    paddingVertical: 16,
+    borderRadius: 14,
+    backgroundColor: COLORS.button,
+    alignItems: 'center',
+  },
 
-buttonText: {
-  fontFamily: 'SpaceGrotesk_700Bold',
-  fontSize: 24,          // era 34
-  letterSpacing: 1,
-  color: COLORS.cream,
-},
+  buttonText: {
+    fontFamily: 'SpaceGrotesk_700Bold',
+    fontSize: 28,
+    letterSpacing: 1,
+    color: COLORS.cream,
+  },
 
-researcherLink: {
-  alignSelf: 'center',
-  paddingVertical: 10,
-  paddingHorizontal: 20,
-},
+  researcherLink: {
+    alignSelf: 'center',
+    paddingVertical: 6,
+    paddingHorizontal: 18,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: COLORS.lavender,
+  },
 
-researcherLinkText: {
-  fontFamily: 'SpaceGrotesk_700Bold',
-  fontSize: 18,          // era 13
-  color: COLORS.lavender,
-  textDecorationLine: 'underline',
-},
+  researcherLinkText: {
+    fontFamily: 'SpaceGrotesk_700Bold',
+    fontSize: 13,
+    color: COLORS.lavender,
+  },
 });
