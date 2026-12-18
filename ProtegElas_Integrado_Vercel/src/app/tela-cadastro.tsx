@@ -4,11 +4,11 @@ import {
 } from '@expo-google-fonts/space-grotesk';
 
 import { useRouter } from 'expo-router';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
-  ImageBackground,
+  Keyboard,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -23,7 +23,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Svg, { Path } from 'react-native-svg';
 
-import { cadastrarPesquisadora, loginPesquisadora } from '../services/api';
+import { cadastrarPesquisadora } from '../services/api';
 
 const COLORS = {
   lavender: '#D9C6EE',
@@ -40,7 +40,6 @@ type FormErrors = {
   email?: string;
   senha?: string;
   confirmar?: string;
-  codigo?: string;
 };
 
 export default function CadastroScreen() {
@@ -50,23 +49,40 @@ export default function CadastroScreen() {
   const [email, setEmail] = useState('');
   const [senha, setSenha] = useState('');
   const [confirmar, setConfirmar] = useState('');
-  const [codigo, setCodigo] = useState('');
   const [showSenha, setShowSenha] = useState(false);
   const [errors, setErrors] = useState<FormErrors>({});
   const [formError, setFormError] = useState('');
   const [loading, setLoading] = useState(false);
+  const [enviado, setEnviado] = useState(false);
+  const [tecladoAltura, setTecladoAltura] = useState(0);
 
   const senhaRef = useRef<TextInput>(null);
   const confirmarRef = useRef<TextInput>(null);
-  const codigoRef = useRef<TextInput>(null);
 
   const [fontsLoaded] = useFonts({ SpaceGrotesk_700Bold });
+
+  // Rolagem do teclado
+  useEffect(() => {
+    const abrir = Keyboard.addListener(
+      Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow',
+      (e) => setTecladoAltura(e.endCoordinates.height)
+    );
+    const fechar = Keyboard.addListener(
+      Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide',
+      () => setTecladoAltura(0)
+    );
+
+    return () => {
+      abrir.remove();
+      fechar.remove();
+    };
+  }, []);
 
   if (!fontsLoaded) return null;
 
   const screenWidth = Platform.OS === 'web' ? Math.min(width, 390) : width;
   const waveHeight = 70;
-  const patternHeight = height * 0.22;
+  const patternHeight = height * 0.26;
 
   const limparErro = (campo: keyof FormErrors) => {
     if (errors[campo]) setErrors((e) => ({ ...e, [campo]: undefined }));
@@ -93,10 +109,6 @@ export default function CadastroScreen() {
       newErrors.confirmar = 'As senhas não conferem';
     }
 
-    if (!codigo.trim()) {
-      newErrors.codigo = 'Informe o código de acesso';
-    }
-
     setErrors(newErrors);
     return Object.keys(newErrors).length === 0;
   };
@@ -109,11 +121,10 @@ export default function CadastroScreen() {
     try {
       setLoading(true);
 
-      await cadastrarPesquisadora(email.trim(), senha, codigo.trim());
+      // Cria a conta como PENDENTE. Não entra sozinha: precisa de aprovação.
+      await cadastrarPesquisadora(email.trim(), senha);
 
-      // Conta criada: já entra direto no painel
-      await loginPesquisadora(email.trim(), senha);
-      router.replace('/painel');
+      setEnviado(true);
     } catch (error) {
       setFormError(
         error instanceof Error
@@ -130,26 +141,24 @@ export default function CadastroScreen() {
       <View style={styles.container}>
         <StatusBar barStyle="light-content" />
 
-        {/* Padrão de flores do topo */}
-        <ImageBackground
-          source={require('./assets/images/flower.png')}
-          resizeMode="cover"
+        {/* Topo com o logo */}
+        <SafeAreaView
+          edges={['top']}
           style={{
             width: screenWidth,
-            height: patternHeight + waveHeight,
+            height: patternHeight,
+            paddingBottom: waveHeight,
             backgroundColor: COLORS.lavender,
+            alignItems: 'center',
+            justifyContent: 'center',
           }}
         >
-          <SafeAreaView edges={['top']} style={styles.logoWrapper}>
-            <View style={styles.logoBlob}>
-              <Image
-                source={require('./assets/images/simbolo.png')}
-                resizeMode="contain"
-                style={styles.logo}
-              />
-            </View>
-          </SafeAreaView>
-        </ImageBackground>
+          <Image
+            source={require('../../assets/images/logo-completa.png')}
+            resizeMode="contain"
+            style={{ width: screenWidth * 0.85, height: '100%' }}
+          />
+        </SafeAreaView>
 
         {/* Painel roxo com borda ondulada */}
         <View style={[styles.panel, { top: patternHeight }]}>
@@ -171,159 +180,169 @@ export default function CadastroScreen() {
             behavior={Platform.OS === 'ios' ? 'padding' : undefined}
           >
             <ScrollView
-              contentContainerStyle={styles.content}
+              contentContainerStyle={[
+                styles.content,
+                // No Android, acrescenta um espaço do tamanho do teclado no fim
+                { paddingBottom: 32 + (Platform.OS === 'android' ? tecladoAltura : 0) },
+              ]}
               keyboardShouldPersistTaps="handled"
               showsVerticalScrollIndicator={false}
             >
               <Text style={styles.title}>Criar conta</Text>
               <Text style={styles.description}>
-                Cadastro exclusivo para pesquisadoras. Você precisa do código de acesso.
+                Cadastro exclusivo para pesquisadoras. Sua conta será liberada
+                após a aprovação de uma administradora.
               </Text>
 
-              {/* E-mail */}
-              <View style={styles.field}>
-                <Text style={styles.label}>E-MAIL</Text>
-                <TextInput
-                  style={[styles.input, errors.email && styles.inputError]}
-                  placeholder="voce@exemplo.com"
-                  placeholderTextColor={COLORS.placeholder}
-                  value={email}
-                  onChangeText={(text) => {
-                    setEmail(text);
-                    limparErro('email');
-                  }}
-                  autoCapitalize="none"
-                  autoComplete="email"
-                  autoCorrect={false}
-                  keyboardType="email-address"
-                  textContentType="emailAddress"
-                  returnKeyType="next"
-                  onSubmitEditing={() => senhaRef.current?.focus()}
-                  editable={!loading}
-                />
-                {errors.email ? <Text style={styles.errorText}>{errors.email}</Text> : null}
-              </View>
-
-              {/* Senha */}
-              <View style={styles.field}>
-                <Text style={styles.label}>SENHA</Text>
-                <View style={[styles.passwordWrapper, errors.senha && styles.inputError]}>
-                  <TextInput
-                    ref={senhaRef}
-                    style={styles.passwordInput}
-                    placeholder="Mínimo de 8 caracteres"
-                    placeholderTextColor={COLORS.placeholder}
-                    value={senha}
-                    onChangeText={(text) => {
-                      setSenha(text);
-                      limparErro('senha');
-                    }}
-                    secureTextEntry={!showSenha}
-                    autoCapitalize="none"
-                    autoComplete="new-password"
-                    autoCorrect={false}
-                    textContentType="newPassword"
-                    returnKeyType="next"
-                    onSubmitEditing={() => confirmarRef.current?.focus()}
-                    editable={!loading}
-                  />
-                  <Pressable
-                    onPress={() => setShowSenha((v) => !v)}
-                    hitSlop={10}
-                    accessibilityRole="button"
-                    accessibilityLabel={showSenha ? 'Ocultar senha' : 'Mostrar senha'}
-                  >
-                    <Text style={styles.toggleText}>{showSenha ? 'OCULTAR' : 'MOSTRAR'}</Text>
-                  </Pressable>
+              {enviado ? (
+                <View style={styles.sucessoBox}>
+                  <Text style={styles.sucessoTitulo}>Pedido enviado</Text>
+                  <Text style={styles.sucessoTexto}>
+                    Aguarde a aprovação de uma administradora. Depois disso, você
+                    poderá entrar com seu e-mail e senha.
+                  </Text>
                 </View>
-                {errors.senha ? <Text style={styles.errorText}>{errors.senha}</Text> : null}
-              </View>
+              ) : (
+                <>
+                  {/* E-mail */}
+                  <View style={styles.field}>
+                    <Text style={styles.label}>E-MAIL</Text>
+                    <TextInput
+                      style={[styles.input, errors.email && styles.inputError]}
+                      placeholder="voce@exemplo.com"
+                      placeholderTextColor={COLORS.placeholder}
+                      value={email}
+                      onChangeText={(text) => {
+                        setEmail(text);
+                        limparErro('email');
+                      }}
+                      autoCapitalize="none"
+                      autoComplete="email"
+                      autoCorrect={false}
+                      keyboardType="email-address"
+                      textContentType="emailAddress"
+                      returnKeyType="next"
+                      onSubmitEditing={() => senhaRef.current?.focus()}
+                      editable={!loading}
+                    />
+                    {errors.email ? (
+                      <Text style={styles.errorText}>{errors.email}</Text>
+                    ) : null}
+                  </View>
 
-              {/* Confirmar senha */}
-              <View style={styles.field}>
-                <Text style={styles.label}>CONFIRMAR SENHA</Text>
-                <TextInput
-                  ref={confirmarRef}
-                  style={[styles.input, errors.confirmar && styles.inputError]}
-                  placeholder="Repita a senha"
-                  placeholderTextColor={COLORS.placeholder}
-                  value={confirmar}
-                  onChangeText={(text) => {
-                    setConfirmar(text);
-                    limparErro('confirmar');
-                  }}
-                  secureTextEntry={!showSenha}
-                  autoCapitalize="none"
-                  autoComplete="new-password"
-                  autoCorrect={false}
-                  textContentType="newPassword"
-                  returnKeyType="next"
-                  onSubmitEditing={() => codigoRef.current?.focus()}
-                  editable={!loading}
-                />
-                {errors.confirmar ? (
-                  <Text style={styles.errorText}>{errors.confirmar}</Text>
-                ) : null}
-              </View>
+                  {/* Senha */}
+                  <View style={styles.field}>
+                    <Text style={styles.label}>SENHA</Text>
+                    <View
+                      style={[
+                        styles.passwordWrapper,
+                        errors.senha && styles.inputError,
+                      ]}
+                    >
+                      <TextInput
+                        ref={senhaRef}
+                        style={styles.passwordInput}
+                        placeholder="Mínimo de 8 caracteres"
+                        placeholderTextColor={COLORS.placeholder}
+                        value={senha}
+                        onChangeText={(text) => {
+                          setSenha(text);
+                          limparErro('senha');
+                        }}
+                        secureTextEntry={!showSenha}
+                        autoCapitalize="none"
+                        autoComplete="new-password"
+                        autoCorrect={false}
+                        textContentType="newPassword"
+                        returnKeyType="next"
+                        onSubmitEditing={() => confirmarRef.current?.focus()}
+                        editable={!loading}
+                      />
+                      <Pressable
+                        onPress={() => setShowSenha((v) => !v)}
+                        hitSlop={10}
+                        accessibilityRole="button"
+                        accessibilityLabel={
+                          showSenha ? 'Ocultar senha' : 'Mostrar senha'
+                        }
+                      >
+                        <Text style={styles.toggleText}>
+                          {showSenha ? 'OCULTAR' : 'MOSTRAR'}
+                        </Text>
+                      </Pressable>
+                    </View>
+                    {errors.senha ? (
+                      <Text style={styles.errorText}>{errors.senha}</Text>
+                    ) : null}
+                  </View>
 
-              {/* Código de acesso */}
-              <View style={styles.field}>
-                <Text style={styles.label}>CÓDIGO DE ACESSO</Text>
-                <TextInput
-                  ref={codigoRef}
-                  style={[styles.input, errors.codigo && styles.inputError]}
-                  placeholder="Fornecido pela coordenação"
-                  placeholderTextColor={COLORS.placeholder}
-                  value={codigo}
-                  onChangeText={(text) => {
-                    setCodigo(text);
-                    limparErro('codigo');
-                  }}
-                  secureTextEntry
-                  autoCapitalize="none"
-                  autoComplete="off"
-                  autoCorrect={false}
-                  returnKeyType="done"
-                  onSubmitEditing={handleSubmit}
-                  editable={!loading}
-                />
-                {errors.codigo ? <Text style={styles.errorText}>{errors.codigo}</Text> : null}
-              </View>
+                  {/* Confirmar senha */}
+                  <View style={styles.field}>
+                    <Text style={styles.label}>CONFIRMAR SENHA</Text>
+                    <TextInput
+                      ref={confirmarRef}
+                      style={[styles.input, errors.confirmar && styles.inputError]}
+                      placeholder="Repita a senha"
+                      placeholderTextColor={COLORS.placeholder}
+                      value={confirmar}
+                      onChangeText={(text) => {
+                        setConfirmar(text);
+                        limparErro('confirmar');
+                      }}
+                      secureTextEntry={!showSenha}
+                      autoCapitalize="none"
+                      autoComplete="new-password"
+                      autoCorrect={false}
+                      textContentType="newPassword"
+                      returnKeyType="done"
+                      onSubmitEditing={handleSubmit}
+                      editable={!loading}
+                    />
+                    {errors.confirmar ? (
+                      <Text style={styles.errorText}>{errors.confirmar}</Text>
+                    ) : null}
+                  </View>
 
-              {formError ? (
-                <Text style={[styles.errorText, styles.formError]}>{formError}</Text>
-              ) : null}
+                  {formError ? (
+                    <Text style={[styles.errorText, styles.formError]}>
+                      {formError}
+                    </Text>
+                  ) : null}
 
-              {/* Botão principal */}
+                  {/* Botão principal */}
+                  <Pressable
+                    onPress={handleSubmit}
+                    disabled={loading}
+                    accessibilityRole="button"
+                    accessibilityLabel="Criar conta"
+                    style={({ pressed }) => [
+                      styles.button,
+                      pressed && { opacity: 0.85 },
+                      loading && { opacity: 0.6 },
+                    ]}
+                  >
+                    {loading ? (
+                      <ActivityIndicator color={COLORS.cream} />
+                    ) : (
+                      <Text style={styles.buttonText}>CRIAR</Text>
+                    )}
+                  </Pressable>
+                </>
+              )}
+
+              {/* Ir para o login */}
               <Pressable
-                onPress={handleSubmit}
-                disabled={loading}
+                onPress={() => router.replace('/tela-login')}
                 accessibilityRole="button"
-                accessibilityLabel="Criar conta"
-                style={({ pressed }) => [
-                  styles.button,
-                  pressed && { opacity: 0.85 },
-                  loading && { opacity: 0.6 },
-                ]}
-              >
-                {loading ? (
-                  <ActivityIndicator color={COLORS.cream} />
-                ) : (
-                  <Text style={styles.buttonText}>CRIAR</Text>
-                )}
-              </Pressable>
-
-              {/* Já tenho conta */}
-              <Pressable
-                onPress={() => router.replace('/tela-login')} // ajuste se o nome da sua rota de login for outro
-                accessibilityRole="button"
-                accessibilityLabel="Já tenho conta"
+                accessibilityLabel="Ir para o login"
                 style={({ pressed }) => [
                   styles.secondaryButton,
                   pressed && { opacity: 0.85 },
                 ]}
               >
-                <Text style={styles.secondaryButtonText}>JÁ TENHO CONTA</Text>
+                <Text style={styles.secondaryButtonText}>
+                  {enviado ? 'IR PARA O LOGIN' : 'JÁ TENHO CONTA'}
+                </Text>
               </Pressable>
             </ScrollView>
           </KeyboardAvoidingView>
@@ -349,23 +368,6 @@ const styles = StyleSheet.create({
     maxWidth: 390,
     flex: 1,
     backgroundColor: COLORS.lavender,
-  },
-
-  logoWrapper: {
-    alignItems: 'center',
-  },
-
-  logoBlob: {
-    marginTop: 8,
-    paddingHorizontal: 24,
-    paddingVertical: 14,
-    borderRadius: 40,
-    backgroundColor: COLORS.lavender,
-  },
-
-  logo: {
-    width: 180,
-    height: 46,
   },
 
   panel: {
@@ -466,6 +468,27 @@ const styles = StyleSheet.create({
 
   formError: {
     textAlign: 'center',
+  },
+
+  sucessoBox: {
+    borderRadius: 12,
+    borderWidth: 2,
+    borderColor: COLORS.cream,
+    padding: 18,
+    gap: 6,
+  },
+
+  sucessoTitulo: {
+    fontFamily: 'SpaceGrotesk_700Bold',
+    fontSize: 20,
+    color: COLORS.cream,
+  },
+
+  sucessoTexto: {
+    fontFamily: 'SpaceGrotesk_700Bold',
+    fontSize: 15,
+    lineHeight: 22,
+    color: COLORS.cream,
   },
 
   button: {
